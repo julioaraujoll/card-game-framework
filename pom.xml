@@ -19,6 +19,7 @@
     <!-- Codigo da SOLUCAO (framework). Aplicacoes cliente (jogos) e a camada REST
          entram como modulos irmaos, garantindo o requisito 3 (separacao). -->
     <module>framework-core</module>
+    <module>client</module>
   </modules>
 
   <properties>
