@@ -5,9 +5,10 @@
 Mini framework orientado a objetos, reutilizável, para construção de jogos de cartas
 (Blackjack, Uno, Truco, Poker, Super Trunfo, ...).
 
-Este repositório contém, nesta etapa, **apenas o framework** (`framework-core`).
-Os jogos concretos e a camada REST entram como módulos separados, garantindo o
-requisito de separação entre código da solução e código das aplicações cliente.
+Este repositório contém o framework (`framework-core`) e a primeira aplicação
+cliente construída sobre ele: um **Blackjack completo e jogável em console**
+(`client`), sem nenhuma alteração no núcleo. A camada REST (`api`) ainda é um
+módulo futuro.
 
 ## Estrutura
 
@@ -27,21 +28,30 @@ Framework-Cartas/
 │       ├── event/           # EventBus, GameEvent (padrão Observer)
 │       ├── io/              # InputProvider (console / roteiro / REST)
 │       └── exception/       # Hierarquia de exceções
+├── client/                  # APLICAÇÃO CLIENTE: Blackjack em console (com.blackjack)
+│   └── src/main/java/com/blackjack/
+│       ├── Main.java         # ponto de entrada (console)
+│       ├── model/            # BlackjackHand, BlackjackMatchState, HandStatus
+│       ├── config/           # BlackjackConfig (regras configuráveis)
+│       ├── action/           # BetAction, HitAction, StandAction, DoubleDownAction, SplitAction
+│       ├── rules/            # BlackjackRules + fases próprias (Betting/Deal/Check/PlayerTurn/Dealer/Settlement)
+│       └── strategy/         # BasicBotStrategy (DecisionStrategy do bot)
 ├── docs/
 │   ├── ARQUITETURA.md       # Decisões de projeto, padrões, SOLID/GRASP, extensão
-│   └── API-ENDPOINTS.md     # Endpoints REST do backend (marcados)
-└── (futuro) games/ e api/   # APLICAÇÕES CLIENTE: jogos e camada REST
+│   ├── API-ENDPOINTS.md     # Endpoints REST do backend (marcados)
+│   └── BLACKJACK-RULES.md   # Especificação de regras do Blackjack
+└── (futuro) api/            # APLICAÇÃO CLIENTE: camada REST
 ```
 
 ## Comandos
 
-Compilar:
+Compilar (todos os módulos):
 
 ```bash
 mvn compile
 ```
 
-Rodar os testes automatizados (65 testes):
+Rodar os testes automatizados (77 testes: 65 do `framework-core` + 12 do Blackjack):
 
 ```bash
 mvn test
@@ -52,6 +62,15 @@ Gerar o Javadoc da API pública:
 ```bash
 mvn javadoc:javadoc
 ```
+
+Jogar o Blackjack em console:
+
+```bash
+mvn -pl client -am compile
+java -cp "framework-core/target/classes;client/target/classes" com.blackjack.Main
+```
+
+(em Linux/macOS troque `;` por `:` no classpath)
 
 ## Como criar um jogo com o framework
 
@@ -93,6 +112,26 @@ MatchResult resultado = match.play();          // console: roda até o fim
 // ou, no backend REST: match.start() + match.step() a cada requisição
 ```
 
+## Blackjack: a prova prática da arquitetura
+
+O `client` implementa o Blackjack (regras completas em
+[docs/BLACKJACK-RULES.md](docs/BLACKJACK-RULES.md)) **sem alterar uma linha do
+`framework-core`**:
+
+- `BlackjackRules extends AbstractGameRules` é o único ponto de configuração.
+- Como uma rodada de Blackjack precisa de várias ações seguidas por jogador
+  (e várias mãos, após um `SPLIT`) antes de passar a vez — algo que a
+  `TurnPhase` genérica não faz — o jogo substitui o fluxo padrão por seis
+  `GamePhase` próprias (apostas, distribuição, checagem de Blackjack, turnos
+  dos jogadores, turno do dealer, liquidação), reaproveitando a `EndPhase`
+  padrão do framework no final.
+- Cada jogada (`Bet`, `Hit`, `Stand`, `Double`, `Split`) é um `GameAction`
+  próprio, escolhido por `Player#chooseAction` através de uma
+  `DecisionStrategy` (console para o humano, `BasicBotStrategy` para o bot) —
+  inclusive a aposta passa por esse mesmo mecanismo.
+- O estado específico do jogo (mãos, saldo, mão sendo decidida) vive em
+  `MatchContext#putState`, sem o núcleo precisar conhecer esses conceitos.
+
 ## Padrões GoF utilizados
 
 | Padrão                                | Onde                                                                                                                   | Para quê                                                                                              |
@@ -106,3 +145,4 @@ MatchResult resultado = match.play();          // console: roda até o fim
 
 Detalhamento, justificativas e pontos de extensão: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 Endpoints do backend: [docs/API-ENDPOINTS.md](docs/API-ENDPOINTS.md).
+Regras do Blackjack: [docs/BLACKJACK-RULES.md](docs/BLACKJACK-RULES.md).
