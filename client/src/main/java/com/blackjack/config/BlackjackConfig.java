@@ -8,28 +8,29 @@ public record BlackjackConfig(
     int deckCount,
     double blackjackPayout,
     boolean dealerHitsSoft17,
-    int maxSplits,
+    boolean allowSplit,
     boolean allowDoubleDown,
     boolean allowDoubleAfterSplit,
-    boolean allowResplitAces,
     boolean allowHitSplitAces,
-    boolean splitByValue,
+    int minBet,
     int initialChips
 ) {
     /**
-     * @return Configuracao padrao de Blackjack (Las Vegas Strip style aproximado).
+     * @return Configuracao padrao de Blackjack, conforme docs/BLACKJACK-RULES.md:
+     *         um baralho, Blackjack 3:2, dealer para em qualquer 17 (inclusive
+     *         soft 17), um split por mao sem resplit, sem hit apos split de Ases
+     *         e sem double apos split.
      */
     public static BlackjackConfig defaultRules() {
         return new BlackjackConfig(
             1,      // deckCount
             1.5,    // blackjackPayout (3:2)
-            false,  // dealerHitsSoft17 (Stands on all 17)
-            3,      // maxSplits
+            false,  // dealerHitsSoft17 (para em qualquer 17)
+            true,   // allowSplit (uma unica vez por mao; nunca ha resplit)
             true,   // allowDoubleDown
             false,  // allowDoubleAfterSplit
-            false,  // allowResplitAces
             false,  // allowHitSplitAces
-            true,   // splitByValue (J and K can split)
+            10,     // minBet
             1000    // initialChips
         );
     }

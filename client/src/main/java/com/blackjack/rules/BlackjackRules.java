@@ -1,9 +1,16 @@
 package com.blackjack.rules;
 
-import com.blackjack.action.*;
+import com.blackjack.action.BetAction;
+import com.blackjack.action.DoubleDownAction;
+import com.blackjack.action.HitAction;
+import com.blackjack.action.SplitAction;
+import com.blackjack.action.StandAction;
 import com.blackjack.config.BlackjackConfig;
+import com.blackjack.model.BlackjackHand;
 import com.blackjack.model.BlackjackMatchState;
 import com.cardframework.action.GameAction;
+import com.cardframework.deck.RandomShuffleStrategy;
+import com.cardframework.exception.RuleConfigurationException;
 import com.cardframework.factory.DeckFactory;
 import com.cardframework.factory.StandardCardFactory;
 import com.cardframework.factory.StandardDeckFactory;
@@ -17,6 +24,14 @@ import java.util.List;
 
 /**
  * Regras do jogo Blackjack.
+ *
+ * <p>O fluxo da rodada (apostas, distribuicao, verificacao de Blackjack,
+ * turnos dos jogadores, turno do dealer e liquidacao) e conduzido por fases
+ * proprias do Blackjack ({@link BlackjackBettingPhase} e seguintes), ligadas
+ * via {@code MatchBuilder#withInitialPhase}. Esta classe permanece o unico
+ * ponto de configuracao das decisoes especificas do jogo (baralho,
+ * distribuicao, criterio de vitoria e acoes legais), como pede
+ * {@link com.cardframework.rules.GameRules}.</p>
  */
 public class BlackjackRules extends AbstractGameRules {
     private final BlackjackConfig config;
@@ -33,8 +48,18 @@ public class BlackjackRules extends AbstractGameRules {
     }
 
     @Override
+    public int getMinPlayers() {
+        return 1;
+    }
+
+    @Override
+    public int getMaxPlayers() {
+        return 7;
+    }
+
+    @Override
     public DeckFactory getDeckFactory() {
-        return new StandardDeckFactory(new StandardCardFactory());
+        return new StandardDeckFactory(new StandardCardFactory(), config.deckCount(), true, new RandomShuffleStrategy());
     }
 
     @Override
@@ -44,38 +69,62 @@ public class BlackjackRules extends AbstractGameRules {
 
     @Override
     public WinCondition getWinCondition() {
-        return new BlackjackWinCondition(matchState);
-    }
-
-    @Override
-    public void onTurnStart(MatchContext context, Player player) {
-        matchState.setCurrentPlayerId(player.getId());
+        return new BlackjackWinCondition(matchState, config);
     }
 
     @Override
     public List<GameAction> getLegalActions(MatchContext context, Player player) {
-        BlackjackMatchState state = context.getState("blackjack_state", BlackjackMatchState.class).get();
-        System.out.println("Verificando ações para: " + player.getName() + " - Mãos: " + state.getHands(player.getId()).size());
-        
-        List<GameAction> actions = new ArrayList<>();
-        
-        var hand = state.getCurrentHand();
-        if (hand == null) {
-            System.out.println("Mão atual é nula para jogador: " + player.getId());
-            return actions;
+        if (matchState.isAwaitingBet()) {
+            return betOptions(player);
         }
-        
+
+        BlackjackHand hand = matchState.getCurrentHand();
+        if (hand == null) {
+            throw new RuleConfigurationException(
+                    "Nenhuma mao esta sendo decidida para " + player.getName() + ".");
+        }
+
+        List<GameAction> actions = new ArrayList<>();
         actions.add(new HitAction(player));
         actions.add(new StandAction(player));
-        
-        if (config.allowDoubleDown() && hand.getCards().size() == 2) {
+
+        boolean initialTwoCards = hand.getCards().size() == 2;
+        int bankroll = matchState.getBankroll(player.getId());
+
+        if (config.allowDoubleDown() && initialTwoCards
+                && (!hand.isFromSplit() || config.allowDoubleAfterSplit())
+                && bankroll >= hand.getBet()) {
             actions.add(new DoubleDownAction(player));
         }
-        
-        if (config.maxSplits() > 0 && hand.getCards().size() == 2) {
-            actions.add(new SplitAction(player));
+
+        if (config.allowSplit() && initialTwoCards && !hand.isFromSplit()
+                && BlackjackHand.blackjackValueOf(hand.getCards().get(0)) == BlackjackHand.blackjackValueOf(hand.getCards().get(1))
+                && bankroll >= hand.getBet()) {
+            actions.add(new SplitAction(player, config.allowHitSplitAces()));
         }
-        
+
+        return actions;
+    }
+
+    private List<GameAction> betOptions(Player player) {
+        int bankroll = matchState.getBankroll(player.getId());
+        int min = config.minBet();
+
+        List<Integer> amounts = new ArrayList<>();
+        for (int multiplier : new int[] {1, 2, 5, 10}) {
+            int amount = min * multiplier;
+            if (amount <= bankroll && !amounts.contains(amount)) {
+                amounts.add(amount);
+            }
+        }
+        if (!amounts.contains(bankroll)) {
+            amounts.add(bankroll);
+        }
+
+        List<GameAction> actions = new ArrayList<>();
+        for (int amount : amounts) {
+            actions.add(new BetAction(player, amount));
+        }
         return actions;
     }
 }
